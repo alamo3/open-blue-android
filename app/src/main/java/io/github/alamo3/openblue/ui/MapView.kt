@@ -74,12 +74,16 @@ fun CarMap(
     onMoved: ((Double, Double) -> Unit)? = null,
     /** A route to draw: stretches of (traffic code, points). */
     line: List<Pair<Int, List<Pair<Double, Double>>>> = emptyList(),
+    /** The phone's position, drawn as a dot. */
+    me: Pair<Double, Double>? = null,
+    /** Include the car when framing the map (off when it's far from what's being looked at). */
+    frameCar: Boolean = true,
 ) {
     if (LocalInspectionMode.current) {
         MapPlaceholder(modifier)
         return
     }
-    LiveCarMap(car, modifier, pins, selected, fitKey, onPin, onMoved, line)
+    LiveCarMap(car, modifier, pins, selected, fitKey, onPin, onMoved, line, me, frameCar)
 }
 
 @Composable
@@ -100,11 +104,13 @@ private fun LiveCarMap(
     onPin: (String) -> Unit,
     onMoved: ((Double, Double) -> Unit)?,
     line: List<Pair<Int, List<Pair<Double, Double>>>>,
+    me: Pair<Double, Double>?,
+    frameCar: Boolean,
 ) {
     val context = LocalContext.current
     val dark = isSystemInDarkTheme()
     val colors = AppTheme.colors
-    val state = MapState(car, pins, selected, fitKey, line)
+    val state = MapState(car, pins, selected, fitKey, line, me, frameCar)
     val current by rememberUpdatedState(state)
     val pinClick by rememberUpdatedState(onPin)
     val moved by rememberUpdatedState(onMoved)
@@ -157,6 +163,8 @@ private data class MapState(
     val selected: String?,
     val fitKey: Any?,
     val line: List<Pair<Int, List<Pair<Double, Double>>>> = emptyList(),
+    val me: Pair<Double, Double>? = null,
+    val frameCar: Boolean = true,
 )
 
 /** Owns the MapLibre view, its style, the car marker and the station pins. */
@@ -245,6 +253,16 @@ private class MapHolder(
                             PropertyFactory.circleStrokeWidth(Expression.switchCase(Expression.get("selected"), Expression.literal(3.5f), Expression.literal(2f))),
                         ),
                     )
+                    // The phone: a blue dot with a white ring.
+                    s.addSource(GeoJsonSource("ob-me"))
+                    s.addLayer(
+                        CircleLayer("ob-me", "ob-me").withProperties(
+                            PropertyFactory.circleColor(palette[3]),
+                            PropertyFactory.circleRadius(7f),
+                            PropertyFactory.circleStrokeColor(android.graphics.Color.WHITE),
+                            PropertyFactory.circleStrokeWidth(3f),
+                        ),
+                    )
                     s.addSource(GeoJsonSource("ob-car"))
                     // A ring that keeps rippling out from the car, so it's easy to spot.
                     s.addLayer(
@@ -294,6 +312,12 @@ private class MapHolder(
             )
             (s.getLayer("ob-car") as? SymbolLayer)?.setProperties(PropertyFactory.iconRotate((car?.heading ?: 0.0).toFloat()))
         }
+        if (next.me != prev?.me) {
+            val me = next.me
+            s.getSourceAs<GeoJsonSource>("ob-me")?.setGeoJson(
+                if (me == null) FeatureCollection.fromFeatures(emptyList()) else FeatureCollection.fromFeature(Feature.fromGeometry(Point.fromLngLat(me.second, me.first))),
+            )
+        }
         if (next.pins != prev?.pins || next.selected != prev?.selected) {
             s.getSourceAs<GeoJsonSource>("pins")?.setGeoJson(
                 FeatureCollection.fromFeatures(
@@ -324,7 +348,8 @@ private class MapHolder(
         // otherwise only follow the car if it moved, and centre a newly selected pin.
         val reframe = prev == null || next.fitKey != prev.fitKey
         val points = buildList {
-            car?.let { add(LatLng(it.lat, it.lon)) }
+            if (next.frameCar) car?.let { add(LatLng(it.lat, it.lon)) }
+            next.me?.let { add(LatLng(it.first, it.second)) }
             next.pins.forEach { add(LatLng(it.lat, it.lon)) }
             next.line.forEach { (_, pts) -> pts.forEach { add(LatLng(it.first, it.second)) } }
         }
