@@ -1,6 +1,11 @@
 package io.github.alamo3.openblue.ui
 
+import android.Manifest
 import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material.icons.rounded.Tune
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -51,64 +56,135 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.github.alamo3.openblue.MainViewModel
 import io.github.alamo3.openblue.api.Station
-import kotlin.math.cos
+import io.github.alamo3.openblue.api.ChargerPrefs
+import io.github.alamo3.openblue.api.distanceKm
 import kotlin.math.roundToInt
-import kotlin.math.sqrt
 
 /** Speed filters, applied here by charger power (the server's own speed filter isn't reliable). */
-private enum class SpeedFilter(val label: String, val keep: (Station) -> Boolean) {
-    ALL("All", { true }),
-    DC("DC fast", { it.isDc }),
-    L2("Level 2", { !it.isDc }),
+private enum class SpeedFilter(val code: String, val label: String, val keep: (Station) -> Boolean) {
+    ALL("all", "All", { true }),
+    DC("dc", "DC fast", { it.isDc }),
+    L2("l2", "Level 2", { !it.isDc }),
+    ;
+    companion object {
+        fun of(code: String) = entries.firstOrNull { it.code == code } ?: ALL
+    }
 }
 
+private enum class SortOrder(val code: String, val label: String) {
+    NEAR("near", "Nearest"),
+    FAST("fast", "Fastest"),
+    FREE("free", "Most free"),
+    ;
+    companion object {
+        fun of(code: String) = entries.firstOrNull { it.code == code } ?: NEAR
+    }
+}
+
+private val MIN_KW = listOf(0, 50, 100, 150)
+private val RADII = listOf(0, 5, 15, 40, 80)
+
+/** Power used for the minimum-power filter when a station doesn't say. */
+private fun Station.powerGuess(): Double = maxKw ?: if (isDc) 50.0 else 7.0
+
+/** The stations to list, filtered and sorted by [p], with distances from [from] where known. */
+private fun arrange(all: List<Station>, p: ChargerPrefs, from: Pair<Double, Double>?): List<Pair<Station, Double?>> {
+    val speed = SpeedFilter.of(p.speed)
+    return all
+        .filter { s ->
+            speed.keep(s) &&
+                (!p.freeOnly || (s.available ?: 0) > 0) &&
+                (p.minKw == 0 || s.powerGuess() >= p.minKw) &&
+                (s.network == null || s.network !in p.hiddenNetworks)
+        }
+        .map { s -> s to (from?.let { distanceKm(it.first, it.second, s.lat, s.lon) } ?: s.distanceKm) }
+        .sortedWith(
+            when (SortOrder.of(p.sort)) {
+                SortOrder.NEAR -> compareBy<Pair<Station, Double?>> { it.second ?: Double.MAX_VALUE }
+                SortOrder.FAST -> compareByDescending<Pair<Station, Double?>> { it.first.maxKw ?: 0.0 }.thenBy { it.second ?: Double.MAX_VALUE }
+                SortOrder.FREE -> compareByDescending<Pair<Station, Double?>> { it.first.available ?: -1 }.thenBy { it.second ?: Double.MAX_VALUE }
+            },
+        )
+}
+
+/** How many filters differ from the defaults (sort and search area aside). */
+private fun activeFilters(p: ChargerPrefs) =
+    listOf(p.speed != "all", p.freeOnly, p.minKw > 0, p.hiddenNetworks.isNotEmpty(), p.radiusKm > 0).count { it }
+
 /**
- * Public chargers near the car (or wherever the map is moved to), from Hyundai's charging
- * service: a map with pins coloured by availability, and a list nearest first. Tap one for its
- * chargers, prices and directions.
+ * Public chargers near the phone (or the car, or wherever the map is moved to), from Hyundai's
+ * charging service: a map with pins coloured by availability, and a list that can be sorted and
+ * filtered. Tap one for its chargers, prices and directions.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChargersScreen(vm: MainViewModel, onBack: () -> Unit) {
     LaunchedEffect(Unit) { vm.loadChargeService() }
-    val app = AppTheme.colors
     val scheme = MaterialTheme.colorScheme
-    var filter by rememberSaveable { mutableStateOf(SpeedFilter.ALL) }
+    val prefs = vm.chargerPrefs
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var detail by remember { mutableStateOf<String?>(null) }
     var mapCentre by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+    var showFilters by remember { mutableStateOf(false) }
+    /** The phone couldn't be found (no permission or no fix), so the car is used instead. */
+    var phoneMissing by rememberSaveable { mutableStateOf(false) }
     val loc = vm.location
+    val car = loc?.let { it.lat to it.lon }
     val listState = rememberLazyListState()
 
-    // Search around the car to begin with; ask the car where it is if we don't know.
-    LaunchedEffect(loc != null) {
-        if (loc == null) vm.locate()
-        else if (vm.stationsCenter == null) vm.searchStations(loc.lat, loc.lon)
+    fun searchNearCar() {
+        if (car == null) vm.locate() else vm.searchStations(car.first, car.second)
     }
-    fun search() {
-        val c = mapCentre ?: vm.stationsCenter ?: loc?.let { it.lat to it.lon } ?: return
+    fun searchNearPhone() {
+        vm.locatePhone { at ->
+            phoneMissing = at == null
+            if (at != null) vm.searchStations(at.first, at.second) else searchNearCar()
+        }
+    }
+    val askLocation = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+        if (granted.values.any { it }) searchNearPhone() else { phoneMissing = true; searchNearCar() }
+    }
+    fun searchAroundOrigin() {
         mapCentre = null
-        vm.searchStations(c.first, c.second)
+        when {
+            prefs.nearCar -> searchNearCar()
+            vm.hasLocationPermission() -> searchNearPhone()
+            else -> askLocation.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        }
     }
-    val shown = vm.stations.filter(filter.keep)
-    val movedFar = mapCentre?.let { m -> vm.stationsCenter?.let { distanceKm(m, it) > 2.0 } } == true
+
+    // First search: around the phone, or the car if that's what was chosen last time.
+    LaunchedEffect(Unit) { if (vm.stationsCenter == null) searchAroundOrigin() }
+    // Searching near the car before it was located: search once it is.
+    LaunchedEffect(car != null) {
+        if (car != null && vm.stationsCenter == null && (prefs.nearCar || phoneMissing)) vm.searchStations(car.first, car.second)
+    }
+
+    val usingCar = prefs.nearCar || phoneMissing || vm.phoneAt == null
+    val origin = if (usingCar) car else vm.phoneAt
+    val shown = arrange(vm.stations, prefs, origin ?: vm.stationsCenter)
+    val movedFar = mapCentre?.let { m -> vm.stationsCenter?.let { distanceKm(m.first, m.second, it.first, it.second) > 2.0 } } == true
+    // Frame the car only when it's near what's shown, so a car at home doesn't zoom the map out.
+    val carNearby = car != null && vm.stationsCenter?.let { distanceKm(car.first, car.second, it.first, it.second) < 20.0 } != false
 
     LaunchedEffect(selected) {
-        val i = shown.indexOfFirst { it.id == selected }
+        val i = shown.indexOfFirst { it.first.id == selected }
         if (i >= 0) listState.animateScrollToItem(i)
     }
 
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Find chargers", onBack)
-        Box(Modifier.fillMaxWidth().height(320.dp)) {
+        Box(Modifier.fillMaxWidth().height(300.dp)) {
             CarMap(
                 car = loc?.let { MapCar(it.lat, it.lon, it.heading) },
                 modifier = Modifier.fillMaxSize(),
-                pins = shown.map { MapPin(it.id, it.lat, it.lon, it.state) },
+                pins = shown.map { (s, _) -> MapPin(s.id, s.lat, s.lon, s.state) },
                 selected = selected,
-                fitKey = vm.stationsSearch to filter,
+                fitKey = vm.stationsSearch to prefs.copy(sort = ""),
                 onPin = { selected = it },
                 onMoved = { la, lo -> mapCentre = la to lo },
+                me = vm.phoneAt,
+                frameCar = carNearby,
             )
             androidx.compose.animation.AnimatedVisibility(
                 visible = movedFar && !vm.stationsLoading,
@@ -120,7 +196,11 @@ fun ChargersScreen(vm: MainViewModel, onBack: () -> Unit) {
                     Modifier
                         .clip(CircleShape)
                         .background(scheme.primary)
-                        .pressable { search() }
+                        .pressable {
+                            val c = mapCentre ?: return@pressable
+                            mapCentre = null
+                            vm.searchStations(c.first, c.second)
+                        }
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -129,7 +209,7 @@ fun ChargersScreen(vm: MainViewModel, onBack: () -> Unit) {
                     Text("Search this area", style = MaterialTheme.typography.labelLarge, color = scheme.onPrimary)
                 }
             }
-            if (vm.stationsLoading) {
+            if (vm.stationsLoading || vm.phoneLocating) {
                 CircularProgressIndicator(Modifier.align(Alignment.Center).size(36.dp))
             }
         }
@@ -139,17 +219,65 @@ fun ChargersScreen(vm: MainViewModel, onBack: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SpeedFilter.entries.forEach { f ->
-                OptionPill(f.label, filter == f, { filter = f })
+            OptionPill("Near me", !prefs.nearCar, {
+                phoneMissing = false
+                vm.updateChargerPrefs(prefs.copy(nearCar = false))
+                if (vm.hasLocationPermission()) searchNearPhone()
+                else askLocation.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+            })
+            OptionPill("Near car", prefs.nearCar, {
+                vm.updateChargerPrefs(prefs.copy(nearCar = true))
+                mapCentre = null
+                searchNearCar()
+            })
+            Spacer(Modifier.weight(1f))
+            val n = activeFilters(prefs)
+            Row(
+                Modifier
+                    .clip(CircleShape)
+                    .background(if (n > 0) scheme.primary.copy(alpha = 0.14f) else scheme.surfaceContainerHigh)
+                    .pressable { showFilters = true }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.Tune, contentDescription = "Sort and filter", modifier = Modifier.size(18.dp))
+                if (n > 0) {
+                    Spacer(Modifier.width(6.dp))
+                    Text("$n", style = MaterialTheme.typography.labelLarge, color = scheme.primary)
+                }
             }
         }
+        Text(
+            listOfNotNull(
+                SortOrder.of(prefs.sort).label + " first",
+                if (vm.stationsRadius > 0) "within ${vm.stationsRadius} km" else null,
+                when {
+                    !prefs.nearCar && phoneMissing -> "distances from the car (couldn't find your phone)"
+                    usingCar && car != null -> "distances from the car"
+                    origin != null -> "distances from you"
+                    else -> null
+                },
+            ).joinToString(" · "),
+            style = MaterialTheme.typography.labelMedium,
+            color = scheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 6.dp),
+        )
         Legend()
 
         when {
             vm.stationsError != null -> Message(vm.stationsError!!)
-            loc == null && shown.isEmpty() -> Message(if (vm.progress != null) "Finding the car…" else "Locate the car first to search around it.")
-            !vm.stationsLoading && shown.isEmpty() && vm.stationsCenter != null ->
-                Message(if (vm.stations.isEmpty()) "No chargers found within 15 km." else "No ${filter.label} chargers within 15 km. Try another filter or search elsewhere.")
+            vm.stationsCenter == null && shown.isEmpty() -> Message(
+                when {
+                    vm.phoneLocating -> "Finding your location…"
+                    vm.progress != null -> "Finding the car…"
+                    else -> "Locate the car, or allow location, to search for chargers."
+                },
+            )
+            !vm.stationsLoading && shown.isEmpty() ->
+                Message(
+                    if (vm.stations.isEmpty()) "No chargers found within ${vm.stationsRadius} km."
+                    else "None of the ${vm.stations.size} chargers within ${vm.stationsRadius} km match your filters.",
+                )
         }
 
         LazyColumn(
@@ -158,13 +286,22 @@ fun ChargersScreen(vm: MainViewModel, onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
-            items(shown, key = { it.id }) { s ->
-                StationRow(s, s.id == selected) {
+            items(shown, key = { it.first.id }) { (s, km) ->
+                StationRow(s, km, s.id == selected) {
                     selected = s.id
                     detail = s.id
                     vm.loadStation(s.id)
                 }
             }
+        }
+    }
+
+    if (showFilters) {
+        ModalBottomSheet(
+            onDismissRequest = { showFilters = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            FilterSheet(prefs, vm.stations.mapNotNull { it.network }.distinct().sortedBy { it.lowercase() }) { vm.updateChargerPrefs(it) }
         }
     }
 
@@ -181,10 +318,80 @@ fun ChargersScreen(vm: MainViewModel, onBack: () -> Unit) {
     }
 }
 
-private fun distanceKm(a: Pair<Double, Double>, b: Pair<Double, Double>): Double {
-    val dLat = (a.first - b.first) * 111.0
-    val dLon = (a.second - b.second) * 111.0 * cos(Math.toRadians(a.first))
-    return sqrt(dLat * dLat + dLon * dLon)
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun FilterSheet(p: ChargerPrefs, networks: List<String>, onChange: (ChargerPrefs) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 32.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Sort and filter", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+            androidx.compose.material3.TextButton(
+                onClick = { onChange(ChargerPrefs(nearCar = p.nearCar)) },
+                enabled = p != ChargerPrefs(nearCar = p.nearCar),
+            ) { Text("Reset") }
+        }
+
+        SectionTitle("Sort by")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SortOrder.entries.forEach { o -> OptionPill(o.label, p.sort == o.code, { onChange(p.copy(sort = o.code)) }) }
+        }
+
+        SectionTitle("Speed")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SpeedFilter.entries.forEach { f -> OptionPill(f.label, p.speed == f.code, { onChange(p.copy(speed = f.code)) }) }
+        }
+
+        SectionTitle("Minimum power")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            MIN_KW.forEach { kw -> OptionPill(if (kw == 0) "Any" else "$kw kW+", p.minKw == kw, { onChange(p.copy(minKw = kw)) }) }
+        }
+
+        Row(
+            Modifier.fillMaxWidth().padding(top = 16.dp).clickable { onChange(p.copy(freeOnly = !p.freeOnly)) },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Free now", style = MaterialTheme.typography.titleSmall)
+                Text("Only stations with a charger free right now", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            }
+            androidx.compose.material3.Switch(checked = p.freeOnly, onCheckedChange = { onChange(p.copy(freeOnly = it)) })
+        }
+
+        SectionTitle("Search distance")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            RADII.forEach { r -> OptionPill(if (r == 0) "Auto" else "$r km", p.radiusKm == r, { onChange(p.copy(radiusKm = r)) }) }
+        }
+        Text(
+            "Auto starts at 5 km and widens until there are enough chargers to choose from.",
+            style = MaterialTheme.typography.bodySmall,
+            color = scheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+
+        if (networks.isNotEmpty() || p.hiddenNetworks.isNotEmpty()) {
+            SectionTitle("Networks")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                (networks + p.hiddenNetworks).distinct().sortedBy { it.lowercase() }.forEach { n ->
+                    val on = n !in p.hiddenNetworks
+                    OptionPill(n, on, {
+                        onChange(p.copy(hiddenNetworks = if (on) p.hiddenNetworks + n else p.hiddenNetworks - n))
+                    })
+                }
+            }
+            Text(
+                "Tap a network to hide or show it.",
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+        }
+    }
 }
 
 @Composable
@@ -223,7 +430,7 @@ private fun stateColor(s: Station, app: AppColors): Color = when (s.state) {
 }
 
 @Composable
-private fun StationRow(s: Station, selected: Boolean, onClick: () -> Unit) {
+private fun StationRow(s: Station, km: Double?, selected: Boolean, onClick: () -> Unit) {
     val app = AppTheme.colors
     val scheme = MaterialTheme.colorScheme
     Row(
@@ -250,7 +457,7 @@ private fun StationRow(s: Station, selected: Boolean, onClick: () -> Unit) {
                 Text(it, style = MaterialTheme.typography.labelMedium, color = stateColor(s, app), modifier = Modifier.padding(top = 2.dp))
             }
         }
-        s.distanceKm?.let {
+        km?.let {
             Spacer(Modifier.width(8.dp))
             Text(formatKm(it), style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
         }

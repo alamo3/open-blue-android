@@ -28,6 +28,7 @@ import io.github.alamo3.openblue.api.ActiveSession
 import io.github.alamo3.openblue.api.ChargeHistory
 import io.github.alamo3.openblue.api.ChargeOffer
 import io.github.alamo3.openblue.api.Charger
+import io.github.alamo3.openblue.api.ChargerPrefs
 import io.github.alamo3.openblue.api.SessionStatus
 import io.github.alamo3.openblue.api.ChargePlan
 import io.github.alamo3.openblue.api.ChargeService
@@ -611,7 +612,7 @@ class MainViewModel(
         }
     }
 
-    /** Stations found around [stationsCenter], nearest first. */
+    /** Stations found around [stationsCenter]; distances are from [stationsCenter]. */
     var stations by mutableStateOf<List<Station>>(emptyList())
         private set
     var stationsLoading by mutableStateOf(false)
@@ -620,23 +621,125 @@ class MainViewModel(
         private set
     var stationsCenter by mutableStateOf<Pair<Double, Double>?>(null)
         private set
+    /** How far the last search reached, in km. */
+    var stationsRadius by mutableStateOf(0)
+        private set
     /** Bumped on every search, so the map reframes around the results. */
     var stationsSearch by mutableStateOf(0)
         private set
 
-    /** Finds stations of every speed (the screen filters AC/DC itself; the server's speed filter isn't reliable). */
-    fun searchStations(lat: Double, lon: Double, speeds: String? = null, radiusKm: Int = 15) {
+    /** Sort and filters on the charger finder. */
+    var chargerPrefs by mutableStateOf(store.chargerPrefs)
+        private set
+
+    fun updateChargerPrefs(p: ChargerPrefs) {
+        val radiusChanged = p.radiusKm != chargerPrefs.radiusKm
+        chargerPrefs = p
+        store.chargerPrefs = p
+        if (radiusChanged) stationsCenter?.let { (la, lo) -> searchStations(la, lo) }
+    }
+
+    /**
+     * Finds stations of every speed around a point (the screen filters by speed itself; the
+     * server's speed filter isn't reliable). With the radius on automatic, starts at 5 km and
+     * widens until there are enough to choose from. Asks for more pages while they come back
+     * full, since the server doesn't send the nearest first.
+     */
+    fun searchStations(lat: Double, lon: Double) {
         val v = vehicle ?: return
         if (!online) return
         stationsLoading = true
         stationsError = null
         stationsCenter = lat to lon
+        val fixed = chargerPrefs.radiusKm
         launchSafely(onDone = { stationsLoading = false }, onError = { stationsError = describe(it) }) {
-            stations = api.iacStations(v.id, lat, lon, radiusKm, speeds)
-                .mapNotNull { Station.from(it) }
-                .sortedBy { it.distanceKm ?: Double.MAX_VALUE }
+            val radii = if (fixed > 0) listOf(fixed) else listOf(5, 15, 40)
+            var found = emptyList<Station>()
+            for (r in radii) {
+                val seen = LinkedHashMap<String, Station>()
+                for (page in 0 until 4) {
+                    val got = api.iacStations(v.id, lat, lon, r, null, page).mapNotNull { Station.from(it) }
+                    val before = seen.size
+                    got.forEach { seen.putIfAbsent(it.id, it) }
+                    // A short page is the last one; a page of repeats means the server ignores paging.
+                    if (got.size < 100 || seen.size == before) break
+                }
+                found = seen.values.toList()
+                stationsRadius = r
+                if (found.size >= 12) break
+            }
+            stations = found
+                .map { it.copy(distanceKm = io.github.alamo3.openblue.api.distanceKm(lat, lon, it.lat, it.lon)) }
+                .sortedBy { it.distanceKm }
             stationsSearch++
         }
+    }
+
+    /** Where the phone is, for the charger finder (null until found, or without permission). */
+    var phoneAt by mutableStateOf<Pair<Double, Double>?>(null)
+        private set
+    var phoneLocating by mutableStateOf(false)
+        private set
+
+    /** True when the app may read the phone's location. */
+    fun hasLocationPermission(): Boolean {
+        val ctx = getApplication<Application>()
+        return listOf(android.Manifest.permission.ACCESS_COARSE_LOCATION, android.Manifest.permission.ACCESS_FINE_LOCATION).any {
+            androidx.core.content.ContextCompat.checkSelfPermission(ctx, it) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        }
+    }
+
+    /** Finds the phone: a recent fix if there is one, else asks for a fresh one (up to 15 s). */
+    fun locatePhone(onFound: (Pair<Double, Double>?) -> Unit = {}) {
+        if (phoneLocating) return
+        if (!hasLocationPermission()) { onFound(null); return }
+        phoneLocating = true
+        viewModelScope.launch {
+            val at = runCatching { currentPhoneLocation() }.getOrNull()
+            phoneLocating = false
+            if (at != null) phoneAt = at
+            onFound(at)
+        }
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private suspend fun currentPhoneLocation(): Pair<Double, Double>? {
+        val ctx = getApplication<Application>()
+        val lm = ctx.getSystemService(android.location.LocationManager::class.java) ?: return null
+        val last = withContext(Dispatchers.IO) {
+            runCatching { lm.getProviders(true).mapNotNull { lm.getLastKnownLocation(it) }.maxByOrNull { it.time } }.getOrNull()
+        }
+        val ageMs = last?.let { (android.os.SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos) / 1_000_000 }
+        if (last != null && ageMs != null && ageMs < 2 * 60_000) return last.latitude to last.longitude
+        val provider = listOf(
+            android.location.LocationManager.GPS_PROVIDER,
+            android.location.LocationManager.NETWORK_PROVIDER,
+        ).filter { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }
+            .let { if (android.location.LocationManager.NETWORK_PROVIDER in it) android.location.LocationManager.NETWORK_PROVIDER else it.firstOrNull() }
+        val fresh = provider?.let { p ->
+            kotlinx.coroutines.withTimeoutOrNull(15_000) {
+                kotlinx.coroutines.suspendCancellableCoroutine<android.location.Location?> { cont ->
+                    val done = { loc: android.location.Location? -> if (cont.isActive) cont.resumeWith(Result.success(loc)) }
+                    if (android.os.Build.VERSION.SDK_INT >= 30) {
+                        val cancel = android.os.CancellationSignal()
+                        cont.invokeOnCancellation { cancel.cancel() }
+                        lm.getCurrentLocation(p, cancel, ctx.mainExecutor) { loc -> done(loc) }
+                    } else {
+                        val listener = object : android.location.LocationListener {
+                            override fun onLocationChanged(loc: android.location.Location) { done(loc) }
+                            @Deprecated("Deprecated in Java")
+                            override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) {}
+                            override fun onProviderEnabled(provider: String) {}
+                            override fun onProviderDisabled(provider: String) { done(null) }
+                        }
+                        cont.invokeOnCancellation { lm.removeUpdates(listener) }
+                        @Suppress("DEPRECATION")
+                        lm.requestSingleUpdate(p, listener, android.os.Looper.getMainLooper())
+                    }
+                }
+            }
+        }
+        return (fresh ?: last)?.let { it.latitude to it.longitude }
     }
 
     /** Full details for one station (chargers and connectors), merged into the list. */
@@ -682,6 +785,7 @@ class MainViewModel(
             st(5, "Highway Services", "Petro-Canada", 0.03, 0.035, 200.0, "ultra", 1, 4),
         ).sortedBy { it.distanceKm }
         stationsCenter = lat to lon
+        stationsRadius = 5
         stationsSearch++
         chargeHistory = ChargeHistory(
             orders = listOf(
@@ -1030,6 +1134,14 @@ class MainViewModel(
         private set
     var storeLoading by mutableStateOf(false)
         private set
+    /** The "update the car's software" tip on the store was closed. */
+    var storeTipHidden by mutableStateOf(store.storeTipHidden)
+        private set
+
+    fun hideStoreTip() {
+        storeTipHidden = true
+        store.storeTipHidden = true
+    }
     var storeError by mutableStateOf<String?>(null)
         private set
 

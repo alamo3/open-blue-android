@@ -517,7 +517,7 @@ class BluelinkClient(private val store: SecureStore) {
      * Charging stations within [radiusKm] of a point, with live availability. [speeds] filters
      * by charger speed: any of "slow" (Level 2), "fast", "rapid", "ultra", comma separated.
      */
-    suspend fun iacStations(vehicleId: String, lat: Double, lon: Double, radiusKm: Int, speeds: String?): JsonArray = authed { t ->
+    suspend fun iacStations(vehicleId: String, lat: Double, lon: Double, radiusKm: Int, speeds: String?, page: Int = 0): JsonArray = authed { t ->
         val req = buildJsonObject {
             put("country", "CA")
             putJsonObject("coordinate") { put("lat", lat); put("lon", lon) }
@@ -526,7 +526,7 @@ class BluelinkClient(private val store: SecureStore) {
             if (speeds != null) put("chargingSpeeds", speeds)
             put("language", "en")
             put("size", 100)
-            put("page", 0)
+            put("page", page)
         }
         iacCheck(post("iac/csList", req, mapOf("accessToken" to t, "vehicleId" to vehicleId))).arr("result.chargingStations")
     }

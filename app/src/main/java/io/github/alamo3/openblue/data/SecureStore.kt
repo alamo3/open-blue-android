@@ -6,6 +6,7 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import io.github.alamo3.openblue.api.Brand
 import io.github.alamo3.openblue.api.CarLocation
+import io.github.alamo3.openblue.api.ChargerPrefs
 import io.github.alamo3.openblue.api.ClimateFormat
 import io.github.alamo3.openblue.api.ClimateSettings
 import io.github.alamo3.openblue.api.VehicleCaps
@@ -112,6 +113,16 @@ class SecureStore(private val prefs: SharedPreferences) {
     var serverPresetsCache: List<ClimateSettings>
         get() = read("serverPresetsCache")?.let { runCatching { json.decodeFromString<List<ClimateSettings>>(it) }.getOrNull() } ?: emptyList()
         set(v) = write("serverPresetsCache", json.encodeToString(v))
+
+    /** Sort and filters on the charger finder. */
+    var chargerPrefs: ChargerPrefs
+        get() = read("chargerPrefs")?.let { runCatching { json.decodeFromString<ChargerPrefs>(it) }.getOrNull() } ?: ChargerPrefs()
+        set(v) = write("chargerPrefs", json.encodeToString(v))
+
+    /** The store's "update the car's software" tip was closed. */
+    var storeTipHidden: Boolean
+        get() = prefs.getBoolean("storeTipHidden", false)
+        set(v) = prefs.edit().putBoolean("storeTipHidden", v).apply()
 
     var lastClimate: ClimateSettings?
         get() = read("lastClimate")?.let { runCatching { json.decodeFromString<ClimateSettings>(it) }.getOrNull() }
