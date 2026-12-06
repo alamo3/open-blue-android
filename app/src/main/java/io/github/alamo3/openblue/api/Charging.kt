@@ -1,5 +1,6 @@
 package io.github.alamo3.openblue.api
 
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlin.math.roundToInt
@@ -10,6 +11,34 @@ import kotlin.math.roundToInt
  */
 
 private fun flag(v: String?) = v != null && (v.equals("Y", true) || v == "1" || v.equals("true", true))
+
+/** Great-circle distance between two points, in km. */
+fun distanceKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+    val r = 6371.0
+    val dLat = Math.toRadians(lat2 - lat1)
+    val dLon = Math.toRadians(lon2 - lon1)
+    val a = kotlin.math.sin(dLat / 2).let { it * it } +
+        kotlin.math.cos(Math.toRadians(lat1)) * kotlin.math.cos(Math.toRadians(lat2)) * kotlin.math.sin(dLon / 2).let { it * it }
+    return 2 * r * kotlin.math.asin(kotlin.math.sqrt(a.coerceIn(0.0, 1.0)))
+}
+
+/** How the charger finder sorts and filters, kept between visits. */
+@Serializable
+data class ChargerPrefs(
+    /** "near", "fast" or "free". */
+    val sort: String = "near",
+    /** "all", "dc" or "l2". */
+    val speed: String = "all",
+    val freeOnly: Boolean = false,
+    /** Lowest charger power to show, in kW (0 for any). */
+    val minKw: Int = 0,
+    /** Networks the user switched off; new networks show until switched off. */
+    val hiddenNetworks: List<String> = emptyList(),
+    /** Search radius in km, or 0 to start close and widen until enough are found. */
+    val radiusKm: Int = 0,
+    /** Search around the car instead of the phone. */
+    val nearCar: Boolean = false,
+)
 
 /** What the account and car can use (iac/serviceInfo). */
 data class ChargeService(

@@ -10,6 +10,11 @@ import android.webkit.URLUtil
 import android.widget.Toast
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.HorizontalDivider
@@ -120,6 +125,22 @@ fun StoreScreen(vm: MainViewModel, onBack: () -> Unit) {
                         color = AppTheme.colors.muted,
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
                     )
+                }
+                if (!vm.storeTipHidden) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "If something shows as not available for your car, update the car's software. Hyundai turns some store items on only after an update.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AppTheme.colors.muted,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(onClick = { vm.hideStoreTip() }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Hide this tip", tint = AppTheme.colors.muted)
+                        }
+                    }
                 }
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     val all = listOf(main) + children.toList()
