@@ -167,7 +167,14 @@ class ScreenshotTest(private val night: Boolean) {
         val vm = demoVm().apply { showDemoCharging() }
         shot { ChargingScreen(vm, onBack = {}) }
     }
-    @Test fun chargers() = demoVm().let { vm -> vm.showDemoCharging(); shot { ChargersScreen(vm, onBack = {}) } }
+    @Test fun chargers() = demoVm().let { vm ->
+        vm.showDemoCharging()
+        shot {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides NoopRegistryOwner) {
+                ChargersScreen(vm, onBack = {})
+            }
+        }
+    }
     @Test fun trip() = demoVm().let { vm -> vm.showDemoTrip(); shot { TripScreen(vm, onBack = {}) } }
     @Test fun tripOptions() = demoVm().let { vm ->
         vm.changeDeveloperMode(true)
