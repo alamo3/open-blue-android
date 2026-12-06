@@ -2026,7 +2026,7 @@ class MainViewModel(
     // ----------------------------------------------------------- engine sound
 
     private val soundCtl: SoundController? get() = EngineSoundService.current
-    var engineSound by mutableStateOf(store.engineSound?.let { n -> EngineSound.entries.firstOrNull { it.name == n } } ?: EngineSound.STARSHIP)
+    var engineSound by mutableStateOf(EngineSound.stored(store.engineSound) ?: EngineSound.STARSHIP)
         private set
     var soundVolume by mutableStateOf(store.soundVolume)
         private set

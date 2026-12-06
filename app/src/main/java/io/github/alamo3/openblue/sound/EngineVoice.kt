@@ -48,14 +48,9 @@ enum class EngineSound(
         "V6", Kind.PISTON, 750f, 7200f,
         PistonSpec(6, 100f, 340f, floatArrayOf(1f, 0.86f, 0.95f, 0.9f, 0.97f, 0.84f), floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f), 0.22f),
     ),
-    V8(
-        "V8 burble", Kind.PISTON, 700f, 6800f,
-        PistonSpec(
-            8, 82f, 290f,
-            floatArrayOf(1f, 0.74f, 0.92f, 0.7f, 0.97f, 0.76f, 0.9f, 0.72f),
-            floatArrayOf(0f, 0.16f, -0.1f, 0.13f, 0.02f, -0.15f, 0.1f, -0.12f), 0.35f,
-        ),
-    ),
+    // The V8 plays in the shared native engine (soundcore's v8.cpp, a port of this file's piston
+    // engine with the cross-plane V8's settings), so the phone and the Raspberry Pi play the same one.
+    V8("V8 burble", Kind.V8, 700f, 6800f),
     // Recorded engines (from racing-game sound sets), played like a racing game plays them.
     BMW_GTR("BMW M3 GTR", Kind.RECORDED, 2200f, 7000f, loopSet = "bmw_m3_gtr_int"),
     AUDI_R8("Audi R8 V10", Kind.RECORDED, 2200f, 7000f, loopSet = "audi_r8_int"),
@@ -75,7 +70,6 @@ enum class EngineSound(
     FIGHTER_JET("Fighter Jet", Kind.BAKED, loopSet = "fighter_jet"),
     // Layered voices: the shared native sound engine (src/main/cpp/soundcore, see SoundCore),
     // which the Raspberry Pi's player runs too. Rev ranges as its sound table (voices.cpp).
-    FLAT6("Flat-6", Kind.FLAT6, 900f, 8500f),
     HYPERCAR("Hypercar", Kind.HYPERCAR, 1000f, 9000f),
     TURBOFAN("Turbofan", Kind.JET, 1000f, 7000f),
     WARP("Warp bubble", Kind.WARP, 900f, 6900f),
@@ -83,11 +77,17 @@ enum class EngineSound(
     FMOD("FMOD sound", Kind.FMOD, 1100f, 8500f),
     ;
 
-    enum class Kind { STARSHIP, HYPERDRIVE, ION, CRUISER, PISTON, RECORDED, BAKED, FMOD, FLAT6, HYPERCAR, JET, WARP }
+    enum class Kind { STARSHIP, HYPERDRIVE, ION, CRUISER, PISTON, RECORDED, BAKED, FMOD, V8, HYPERCAR, JET, WARP }
 
-    val isEngine: Boolean get() = kind == Kind.PISTON || kind == Kind.RECORDED || kind == Kind.FMOD || kind == Kind.FLAT6
+    val isEngine: Boolean get() = kind == Kind.PISTON || kind == Kind.RECORDED || kind == Kind.FMOD || kind == Kind.V8
     /** Layered voices: played by the native engine ([SoundCore]), gearbox and all. */
-    val isLayered: Boolean get() = kind == Kind.FLAT6 || kind == Kind.HYPERCAR || kind == Kind.JET || kind == Kind.WARP
+    val isLayered: Boolean get() = kind == Kind.V8 || kind == Kind.HYPERCAR || kind == Kind.JET || kind == Kind.WARP
+
+    companion object {
+        /** A sound saved by name; the Flat-6 (replaced by the native V8) comes back as the V8. */
+        fun stored(name: String?): EngineSound? =
+            if (name == "FLAT6") V8 else entries.firstOrNull { it.name == name }
+    }
     /** Follows the gearbox (shift sound, the limiter's stutter): all but the warp bubble, which glides. */
     val hasGears: Boolean get() = kind != Kind.WARP
 }

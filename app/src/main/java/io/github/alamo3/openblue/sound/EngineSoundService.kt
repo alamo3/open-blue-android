@@ -56,7 +56,7 @@ class EngineSoundService : Service() {
         if (current == null) {
             val store = SecureStore(this)
             current = SoundController(applicationContext, store.soundMount, { store.soundMount = it }).apply {
-                sound = store.engineSound?.let { n -> EngineSound.entries.firstOrNull { it.name == n } } ?: EngineSound.STARSHIP
+                sound = EngineSound.stored(store.engineSound) ?: EngineSound.STARSHIP
                 volume = store.soundVolume
                 holdRevs = store.holdRevs
                 usePi = store.usePi

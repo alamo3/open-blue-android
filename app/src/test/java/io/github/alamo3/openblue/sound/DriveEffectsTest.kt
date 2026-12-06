@@ -59,7 +59,7 @@ class DriveEffectsTest {
             }
             return sqrt(e / (600 * 480))
         }
-        val v8 = loudness(EngineSound.V8)
+        val v8 = loudness(EngineSound.V6)      // an engine synthesized here (the V8 is the native engine's now)
         for (s in listOf(EngineSound.BMW_GTR, EngineSound.AUDI_R8, EngineSound.IONIQ_N)) {
             val l = loudness(s)
             println("$s rms %.3f vs V8 %.3f (%+.1f dB)".format(l, v8, 20 * kotlin.math.log10(l / v8)))
@@ -71,7 +71,7 @@ class DriveEffectsTest {
     @Test fun hardShiftsPlayTheShiftSound() {
         if (!File(assets, "effects/shift_cin_up.wav").exists()) return
         fun energyAfter(shift: Boolean, pedal: Float): Double {
-            val v = SoundVoice(48000, open = opener()).apply { sound = EngineSound.V8; volume = 0.3f }
+            val v = SoundVoice(48000, open = opener()).apply { sound = EngineSound.V6; volume = 0.3f }
             val buf = FloatArray(960)                  // 480 stereo frames, as the app plays them
             fun block(shifts: Int): Double {
                 v.drive(pedal, false)                  // the pedal decides whether the shift sound plays...

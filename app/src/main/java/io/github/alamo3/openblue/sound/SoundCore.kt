@@ -5,7 +5,7 @@ import java.io.File
 
 /**
  * The shared native sound engine (src/main/cpp/soundcore, from virtual-car-sound/soundcore): the
- * layered sounds -- Flat-6, Hypercar, Turbofan, Warp bubble -- with their gearbox, drive effects,
+ * layered sounds -- V8, Hypercar, Turbofan, Warp bubble -- with their gearbox, drive effects,
  * limiter stutter, tires, speed-aware mix, cornering lean and output limiter; and its tire layer
  * on its own ([Tires]) for the other sounds. The Raspberry Pi's player
  * runs the very same engine, so a sound is the same sound wherever it plays.
@@ -63,7 +63,7 @@ class SoundCore private constructor(private var handle: Long) : AutoCloseable {
 
         /** The engine's number for each layered sound (sc::Sound); null for the others. */
         fun soundId(s: EngineSound): Int? = when (s.kind) {
-            EngineSound.Kind.FLAT6 -> 0
+            EngineSound.Kind.V8 -> 0
             EngineSound.Kind.HYPERCAR -> 1
             EngineSound.Kind.JET -> 2
             EngineSound.Kind.WARP -> 3

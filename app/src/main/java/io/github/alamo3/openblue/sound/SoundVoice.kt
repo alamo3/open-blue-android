@@ -9,7 +9,7 @@ import kotlin.math.pow
  * Plays whichever sound is chosen: a synthesized engine ([EngineVoice]), an EV sound
  * ([FutureVoice]) or a recorded engine / baked cinematic sound ([LoopVoice], whose sound files
  * [open] reads), plus the drive effects ([DriveEffects]) and a peak limiter on the way out.
- * The layered sounds (Flat-6, Hypercar, Turbofan, Warp bubble) aren't played here but by the
+ * The layered sounds (V8, Hypercar, Turbofan, Warp bubble) aren't played here but by the
  * native engine ([SoundCore]), which has its own of all of that.
  */
 class SoundVoice(
@@ -112,7 +112,7 @@ class SoundVoice(
                 EngineSound.Kind.PISTON -> engine.sound = v
                 EngineSound.Kind.RECORDED, EngineSound.Kind.BAKED -> recorded.setId = v.loopSet
                 EngineSound.Kind.FMOD -> {}
-                EngineSound.Kind.FLAT6, EngineSound.Kind.HYPERCAR, EngineSound.Kind.JET, EngineSound.Kind.WARP -> {}
+                EngineSound.Kind.V8, EngineSound.Kind.HYPERCAR, EngineSound.Kind.JET, EngineSound.Kind.WARP -> {}
                 else -> future.kind = v.kind
             }
         }
@@ -195,7 +195,7 @@ class SoundVoice(
             EngineSound.Kind.RECORDED, EngineSound.Kind.BAKED -> recorded.render(out, outR, frames)
             EngineSound.Kind.FMOD -> { out.fill(0f, 0, frames); outR.fill(0f, 0, frames) }   // its own output
             // the layered sounds play in the native engine (SoundCore), not here
-            EngineSound.Kind.FLAT6, EngineSound.Kind.HYPERCAR, EngineSound.Kind.JET, EngineSound.Kind.WARP -> {
+            EngineSound.Kind.V8, EngineSound.Kind.HYPERCAR, EngineSound.Kind.JET, EngineSound.Kind.WARP -> {
                 out.fill(0f, 0, frames); outR.fill(0f, 0, frames)
             }
             else -> { future.render(out, frames); out.copyInto(outR, 0, 0, frames) }
