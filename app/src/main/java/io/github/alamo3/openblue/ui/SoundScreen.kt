@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -397,8 +398,22 @@ private fun PiSoundRemote(vm: MainViewModel, s: io.github.alamo3.openblue.sound.
             style = MaterialTheme.typography.bodySmall,
             color = scheme.onSurfaceVariant,
         )
+        // the Pi's own list (its sound packs' sounds too) once it has sent it; a long one can be searched
+        val sounds = vm.piSounds.ifEmpty { PI_SOUNDS }
+        var find by remember { mutableStateOf("") }
+        if (sounds.size > 8) {
+            OutlinedTextField(
+                value = find,
+                onValueChange = { find = it },
+                singleLine = true,
+                placeholder = { Text("Search ${sounds.size} sounds") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        val words = if (sounds.size > 8) find.lowercase().split(' ').filter { it.isNotBlank() } else emptyList()
+        val shown = sounds.filter { name -> name == s.voice || words.all { name.lowercase().contains(it) } }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            PI_SOUNDS.forEach { name -> OptionPill(name, s.voice == name, { vm.piSound(name) }) }
+            shown.forEach { name -> OptionPill(name, s.voice == name, { vm.piSound(name) }) }
         }
         // volume: sent when let go (the Pi saves every change)
         var vol by remember(s.volume) { mutableFloatStateOf(s.volume) }

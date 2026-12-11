@@ -2110,6 +2110,9 @@ class MainViewModel(
         private set
     var piRemoteLink by mutableStateOf(io.github.alamo3.openblue.sound.PiLink.State.OFF)
         private set
+    /** The sounds the Pi lists (built-in and its sound packs'); empty until it has. */
+    var piSounds by mutableStateOf<List<String>>(emptyList())
+        private set
     /** The Pi's log (its Bluetooth service streams it), oldest first. */
     var piLog by mutableStateOf<List<String>>(emptyList())
         private set
@@ -2134,6 +2137,7 @@ class MainViewModel(
                 if (!held && canUseBluetooth()) { piLink.acquire(piRemoteHolder); held = true }
                 piRemote = piLink.status
                 piRemoteLink = piLink.state
+                piLink.sounds.let { if (it != piSounds) piSounds = it }
                 val log = piLink.log
                 if (log.size != piLog.size || log.lastOrNull() != piLog.lastOrNull()) piLog = log
                 delay(250)

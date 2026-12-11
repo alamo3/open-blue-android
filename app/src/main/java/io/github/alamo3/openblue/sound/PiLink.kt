@@ -61,6 +61,10 @@ class PiLink(private val context: Context) {
         val SERVICE: UUID = UUID.fromString("7a6b0001-3c1e-4b7a-9d55-2f1c0e5b8a01")
         val COMMAND: UUID = UUID.fromString("7a6b0002-3c1e-4b7a-9d55-2f1c0e5b8a01")
         val STATUS: UUID = UUID.fromString("7a6b0003-3c1e-4b7a-9d55-2f1c0e5b8a01")
+        /** The Pi's sounds, on "voices": a name a notification, then "#end". */
+        val LIST: UUID = UUID.fromString("7a6b0004-3c1e-4b7a-9d55-2f1c0e5b8a01")
+        /** The list is asked for again this often: a sound pack may have been put on the Pi. */
+        private const val LIST_EVERY_MS = 20_000L
         val TELEMETRY: UUID = UUID.fromString("7a6b0005-3c1e-4b7a-9d55-2f1c0e5b8a01")
         /** The Pi's log, a line at a time (its separate Bluetooth service; "logs" replays the recent ones). */
         val LOG: UUID = UUID.fromString("7a6b0006-3c1e-4b7a-9d55-2f1c0e5b8a01")
@@ -122,6 +126,29 @@ class PiLink(private val context: Context) {
     /** The Pi's latest status; null until it sends one (or with a Pi too old to). */
     @Volatile var status: PiStatus? = null
         private set
+
+    /**
+     * The sounds the Pi can play, as it lists them: its built-in ones and those of the sound packs
+     * put on it. Empty until it says (or with a Pi too old to).
+     */
+    @Volatile var sounds: List<String> = emptyList()
+        private set
+    private val listing = ArrayList<String>()
+
+    private val askForSounds = object : Runnable {
+        override fun run() {
+            if (gatt == null || state != State.CONNECTED) return
+            send("voices")
+            main.postDelayed(this, LIST_EVERY_MS)
+        }
+    }
+
+    private fun addSound(v: ByteArray) {
+        val name = String(v, Charsets.UTF_8)
+        synchronized(listing) {
+            if (name == "#end") { sounds = listing.toList(); listing.clear() } else listing.add(name)
+        }
+    }
 
     private val holders = mutableSetOf<Any>()
 
@@ -221,6 +248,7 @@ class PiLink(private val context: Context) {
         ops.clear()
         opBusy = false
         status = null
+        sounds = emptyList()
         main.removeCallbacksAndMessages(null)
         stopScan()
         gatt?.let { runCatching { it.disconnect(); it.close() } }
@@ -280,6 +308,9 @@ class PiLink(private val context: Context) {
                     gatt = null
                     piFresh = false
                     status = null
+                    sounds = emptyList()
+                    synchronized(listing) { listing.clear() }
+                    main.removeCallbacks(askForSounds)
                     ops.clear()
                     opBusy = false
                     state = if (running) State.SEARCHING else State.OFF
@@ -310,6 +341,10 @@ class PiLink(private val context: Context) {
                     send("logs")                                 // the recent log, then it follows
                 }
                 state = State.CONNECTED
+                if (service.getCharacteristic(LIST) != null) {
+                    subscribe(LIST)
+                    askForSounds.run()                           // its sounds, now and every so often
+                }
             }
         }
 
@@ -320,6 +355,7 @@ class PiLink(private val context: Context) {
             when (c.uuid) {
                 TELEMETRY -> parse(value)
                 STATUS -> parseStatus(value)
+                LIST -> addSound(value)
                 LOG -> addLog(value)
             }
         }
@@ -332,6 +368,7 @@ class PiLink(private val context: Context) {
             when (c.uuid) {
                 TELEMETRY -> parse(v)
                 STATUS -> parseStatus(v)
+                LIST -> addSound(v)
                 LOG -> addLog(v)
             }
         }
