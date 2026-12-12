@@ -8,6 +8,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PiStatusTest {
+    @Test fun driveMixUsesPiOrderAndFractionalCommands() {
+        val mix = parsePiStatus("""{"nat":{"real":false,"mix":[80,65,60,100,85,100,45]}}""")!!.native!!.mix!!
+        assertFalse(mix.enabled)
+        assertEquals(listOf(80,65,60,100,85,100,45), PiMixControl.entries.map { mix.levels[it] })
+        assertEquals("set mix_pedal 0.65", PiMixControl.PEDAL.command(65))
+        assertEquals("set mix_detail 1.0", PiMixControl.DETAIL.command(120))
+    }
+
+    @Test fun unsupportedMixLeavesTheRestOfTheRemoteAvailable() {
+        for (json in listOf("""{"nat":{"gears":true}}""", """{"nat":{"real":true,"mix":[1]}}""",
+                           """{"nat":{"real":true,"mix":[80,65,60,-1,85,100,45]}}""")) {
+            assertNull(parsePiStatus(json)!!.native!!.mix)
+        }
+    }
+
     @Test fun nativePiWithThePlayersState() {
         // as virtual-car-sound's ble_control.py sends it with --native-sound
         val s = parsePiStatus("""{"v":"Hypercar","vol":0.6,"kmh":0.0,"info":"","car":false,"fx":true,"ss":false,"vg":true,"cq":true,"ih":0.0,"msg":"","nat":{"gears":true,"g":2,"rpm":3416,"kmh":40.5,"lim":0,"td":"hard to 100 km/h","ur":3,"cpu":1.6,"live":0}}""")

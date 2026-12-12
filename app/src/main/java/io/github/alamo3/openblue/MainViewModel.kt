@@ -2156,6 +2156,9 @@ class MainViewModel(
     fun piVolume(v: Float) = piLink.send("volume %.2f".format(java.util.Locale.US, v.coerceIn(0f, 1f)))
     fun piGearshifts(on: Boolean) = piLink.send("gearshifts ${if (on) 1 else 0}")
     fun piCruiseSettle(on: Boolean) = piLink.send("set cruise_quiet ${if (on) 1 else 0}")
+    fun piRealism(on: Boolean) = piLink.send("set realism ${if (on) 1 else 0}")
+    fun piMix(control: io.github.alamo3.openblue.sound.PiMixControl, percent: Int) =
+        piLink.send(control.command(percent))
     fun piTestDrive(start: Boolean) = piLink.send("testdrive ${if (start) "start" else "stop"}")
 
     private var piRevSentAt = 0L

@@ -1,5 +1,24 @@
 package io.github.alamo3.openblue.sound
 
+/** Order on the wire matches MIX_KEYS in the Pi's ble_control.py. */
+enum class PiMixControl(val key: String) {
+    LOAD("load"), PEDAL("pedal"), CABIN("cabin"), CRUISE("cruise"),
+    REGEN("regen"), LEVEL("level"), DETAIL("detail");
+
+    fun command(percent: Int) = "set mix_$key " + (percent.coerceIn(0, 100) / 100.0)
+}
+
+data class PiDriveMix(val enabled: Boolean, val levels: Map<PiMixControl, Int>)
+
+private fun parseDriveMix(n: org.json.JSONObject): PiDriveMix? {
+    val values = n.optJSONArray("mix") ?: return null
+    if (values.length() < PiMixControl.entries.size || n.opt("real") !is Boolean) return null
+    val levels = PiMixControl.entries.associateWith { control ->
+        values.optInt(control.ordinal, -1).takeIf { it in 0..100 } ?: return null
+    }
+    return PiDriveMix(n.getBoolean("real"), levels)
+}
+
 /** The Pi's own sound engine (virtual-car-sound --native-sound), as its status reports it. */
 data class PiNative(
     val gears: Boolean,
@@ -15,6 +34,7 @@ data class PiNative(
     val live: Boolean = false,
     /** Eased down for a steady cruise (cruise settle). */
     val settled: Boolean = false,
+    val mix: PiDriveMix? = null,
 )
 
 /** The Pi's status (once a second, and after each command). */
@@ -60,6 +80,7 @@ internal fun parsePiStatus(json: String): PiStatus? = runCatching {
                 cpu = it.optDouble("cpu", 0.0).toFloat(),
                 live = it.optInt("live") != 0,
                 settled = it.optInt("cs") != 0,
+                mix = parseDriveMix(it),
             )
         },
     )

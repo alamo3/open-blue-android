@@ -52,6 +52,8 @@ import androidx.core.content.ContextCompat
 import io.github.alamo3.openblue.MainViewModel
 import io.github.alamo3.openblue.sound.EngineSound
 import io.github.alamo3.openblue.sound.PiLink
+import io.github.alamo3.openblue.sound.PiDriveMix
+import io.github.alamo3.openblue.sound.PiMixControl
 import io.github.alamo3.openblue.sound.SoundReadout
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -420,7 +422,8 @@ private fun PiSoundRemote(vm: MainViewModel, s: io.github.alamo3.openblue.sound.
         Text("Volume ${(vol * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
         Slider(value = vol, onValueChange = { vol = it }, onValueChangeFinished = { vm.piVolume(vol) }, colors = sliderColors(scheme.primary))
         SettingSwitch("Gearbox", "The dual-clutch gearbox: shifts, kickdown, the rev limiter.", n.gears) { vm.piGearshifts(it) }
-        SettingSwitch("Settle when cruising or idling", "Eases the engine down after a few seconds of steady speed or standing still; back the moment you press or lift.", s.cruiseSettle) { vm.piCruiseSettle(it) }
+        SettingSwitch("Settle when cruising or idling", "Softens the sound at steady speed and while stopped.", s.cruiseSettle) { vm.piCruiseSettle(it) }
+        n.mix?.let { PiDriveControls(vm, it, s.cruiseSettle) }
         // rev it in place: springs back when let go
         var rev by remember { mutableFloatStateOf(0f) }
         Text("Rev it", style = MaterialTheme.typography.bodyMedium)
@@ -436,6 +439,44 @@ private fun PiSoundRemote(vm: MainViewModel, s: io.github.alamo3.openblue.sound.
         }
         Text(piLive(s, n), style = MaterialTheme.typography.bodySmall, color = if (n.live || driving) scheme.primary else scheme.onSurfaceVariant)
         if (s.message.isNotEmpty()) Text(s.message, style = MaterialTheme.typography.bodySmall, color = scheme.error)
+    }
+}
+
+@Composable
+private fun PiDriveControls(vm: MainViewModel, mix: PiDriveMix, cruiseOn: Boolean) {
+    var expanded by remember { mutableStateOf(false) }
+    SettingSwitch(
+        "Drive realism", "Switch off to compare the original Pi mix. Your levels stay saved.",
+        mix.enabled,
+    ) { vm.piRealism(it) }
+    if (!mix.enabled) return
+    TextButton(onClick = { expanded = !expanded }) {
+        Text(if (expanded) "Hide drive settings" else "Adjust drive settings")
+    }
+    if (!expanded) return
+    PiMixControl.entries.forEach { control ->
+        val label = when (control) {
+            PiMixControl.LOAD -> "Battery load"
+            PiMixControl.PEDAL -> "Pedal response"
+            PiMixControl.CABIN -> "Cabin acoustics"
+            PiMixControl.CRUISE -> "Progressive cruise"
+            PiMixControl.REGEN -> "Regeneration"
+            PiMixControl.LEVEL -> "Voice level matching"
+            PiMixControl.DETAIL -> "Mechanical detail"
+        }
+        val active = control != PiMixControl.CRUISE || cruiseOn
+        val saved = mix.levels.getValue(control)
+        var value by remember(control, saved) { mutableFloatStateOf(saved.toFloat()) }
+        Text("$label ${value.roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
+        Slider(
+            value = value,
+            valueRange = 0f..100f,
+            enabled = active,
+            onValueChange = { value = it },
+            onValueChangeFinished = { vm.piMix(control, value.roundToInt()) },
+            colors = sliderColors(MaterialTheme.colorScheme.primary),
+        )
+        if (!active) Text("Turn on cruise settling to adjust this level.", style = MaterialTheme.typography.bodySmall)
     }
 }
 
