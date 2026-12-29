@@ -53,6 +53,22 @@ class PiStatusTest {
         assertNull(parsePiStatus("""{"v":"Flat-6","vol":1.0,"car":true,"msg":""}""")!!.engineState)   // an older Pi
     }
 
+    @Test fun eqSelectorAndWhyThereIsNoCarData() {
+        val s = parsePiStatus("""{"v":"V8","vol":1.0,"car":false,"why":"OBD dongle not found on the Pi's USB","sel":"","msg":"","nat":{"eq":[6.0,-1.5,0.0],"gears":true}}""")!!
+        assertEquals("OBD dongle not found on the Pi's USB", s.whyNoData)
+        assertNull(s.selector)
+        assertEquals(listOf(6f, -1.5f, 0f), PiEqBand.entries.map { s.native!!.eq!![it] })
+        assertEquals("set eq_mid -1.5", PiEqBand.MIDS.command(-1.5f))
+        assertEquals("set eq_bass 12.0", PiEqBand.BASS.command(40f))
+        assertEquals("R", parsePiStatus("""{"v":"V8","car":true,"sel":"R"}""")!!.selector)
+        // an older Pi, or a garbled one: no EQ, the rest still there
+        for (nat in listOf("""{"gears":true}""", """{"gears":true,"eq":[1]}""", """{"gears":true,"eq":["x",0,0]}""")) {
+            val old = parsePiStatus("""{"v":"V8","nat":$nat}""")!!
+            assertNull(old.native!!.eq)
+            assertNull(old.whyNoData)
+        }
+    }
+
     @Test fun dataOnlyPiHasNoRemote() {
         assertNull(parsePiStatus("""{"v":"Starship","vol":1.0,"car":true,"msg":""}""")!!.native)
         assertNull(parsePiStatus("not json"))

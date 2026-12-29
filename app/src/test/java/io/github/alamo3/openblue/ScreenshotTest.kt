@@ -227,6 +227,24 @@ class ScreenshotTest(private val night: Boolean) {
             }
         }
     }
+    /** The Pi's remote: tone controls, the gear selector, why there's no car data, restart and reboot. */
+    private fun piRemote(status: String) {
+        paparazzi.unsafeUpdateConfig(
+            deviceConfig = DeviceConfig.PIXEL_5.copy(screenHeight = 9000, nightMode = if (night) NightMode.NIGHT else NightMode.NOTNIGHT),
+        )
+        val vm = demoVm().apply { showDemoSound(); showDemoPi(status) }
+        shot {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides NoopRegistryOwner) {
+                io.github.alamo3.openblue.ui.SoundScreen(vm, onBack = {})
+            }
+        }
+    }
+    @Test fun piRemoteLive() = piRemote(
+        """{"v":"V8","vol":0.8,"car":true,"sel":"D","cq":true,"msg":"","svc":"running","nat":{"eq":[6.0,0.0,-3.0],"gears":true,"real":true,"mix":[80,65,60,100,85,100,45],"g":3,"rpm":2350,"kmh":42.0,"cpu":18.2,"live":1}}""",
+    )
+    @Test fun piRemoteNoDongle() = piRemote(
+        """{"v":"V8","vol":0.8,"car":false,"why":"OBD dongle not found on the Pi's USB","sel":"","cq":true,"msg":"","svc":"running","nat":{"eq":[0.0,0.0,0.0],"gears":true,"real":true,"mix":[80,65,60,100,85,100,45],"g":1,"rpm":945,"kmh":0.0,"cpu":18.2,"live":0}}""",
+    )
     @Test fun surround3dDownload() = demoVm().let { vm ->
         vm.showDemoSurround(null)
         shot { io.github.alamo3.openblue.ui.Surround3DScreen(vm, onBack = {}) }

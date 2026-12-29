@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -53,6 +54,8 @@ import io.github.alamo3.openblue.MainViewModel
 import io.github.alamo3.openblue.sound.EngineSound
 import io.github.alamo3.openblue.sound.PiLink
 import io.github.alamo3.openblue.sound.PiDriveMix
+import io.github.alamo3.openblue.sound.PI_EQ_MAX_DB
+import io.github.alamo3.openblue.sound.PiEqBand
 import io.github.alamo3.openblue.sound.PiMixControl
 import io.github.alamo3.openblue.sound.SoundReadout
 import kotlin.math.cos
@@ -276,6 +279,7 @@ fun SoundScreen(vm: MainViewModel, onBack: () -> Unit) {
                 vm.piRemote?.native?.let { n -> PiSoundRemote(vm, vm.piRemote!!, n) }
                 // what the Pi is doing: its engine's state and log (its separate Bluetooth service)
                 vm.piRemote?.let { PiActivity(it, vm.piLog) }
+                vm.piRemote?.let { if (it.engineState != null) PiPower(vm, it) }
                 r?.dropouts?.let {
                     Text("Hiccups this session: $it", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                 }
@@ -421,6 +425,7 @@ private fun PiSoundRemote(vm: MainViewModel, s: io.github.alamo3.openblue.sound.
         var vol by remember(s.volume) { mutableFloatStateOf(s.volume) }
         Text("Volume ${(vol * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
         Slider(value = vol, onValueChange = { vol = it }, onValueChangeFinished = { vm.piVolume(vol) }, colors = sliderColors(scheme.primary))
+        n.eq?.let { PiEq(vm, it) }
         SettingSwitch("Gearbox", "The dual-clutch gearbox: shifts, kickdown, the rev limiter.", n.gears) { vm.piGearshifts(it) }
         SettingSwitch("Settle when cruising or idling", "Softens the sound at steady speed and while stopped.", s.cruiseSettle) { vm.piCruiseSettle(it) }
         n.mix?.let { PiDriveControls(vm, it, s.cruiseSettle) }
@@ -439,6 +444,64 @@ private fun PiSoundRemote(vm: MainViewModel, s: io.github.alamo3.openblue.sound.
         }
         Text(piLive(s, n), style = MaterialTheme.typography.bodySmall, color = if (n.live || driving) scheme.primary else scheme.onSurfaceVariant)
         if (s.message.isNotEmpty()) Text(s.message, style = MaterialTheme.typography.bodySmall, color = scheme.error)
+    }
+}
+
+/** Bass, mids and treble of the Pi's sound: sent when let go (the Pi saves every change). */
+@Composable
+private fun PiEq(vm: MainViewModel, eq: Map<PiEqBand, Float>) {
+    PiEqBand.entries.forEach { band ->
+        val label = when (band) {
+            PiEqBand.BASS -> "Bass"
+            PiEqBand.MIDS -> "Mids"
+            PiEqBand.TREBLE -> "Treble"
+        }
+        val saved = eq.getValue(band)
+        var value by remember(band, saved) { mutableFloatStateOf(saved) }
+        val db = value.roundToInt()
+        Text("$label ${if (db > 0) "+$db" else "$db"} dB", style = MaterialTheme.typography.bodyMedium)
+        Slider(
+            value = value,
+            valueRange = -PI_EQ_MAX_DB..PI_EQ_MAX_DB,
+            onValueChange = { value = it },
+            onValueChangeFinished = { value = value.roundToInt().toFloat(); vm.piEq(band, value) },
+            colors = sliderColors(MaterialTheme.colorScheme.primary),
+        )
+    }
+    if (eq.values.any { it != 0f }) {
+        TextButton(onClick = { PiEqBand.entries.forEach { vm.piEq(it, 0f) } }) { Text("Flat") }
+    }
+}
+
+/** Restart the Pi's sound engine, or the whole Pi, after asking. */
+@Composable
+private fun PiPower(vm: MainViewModel, s: io.github.alamo3.openblue.sound.PiStatus) {
+    var asking by remember { mutableStateOf<Boolean?>(null) }      // true: reboot, false: the engine
+    // without the engine's own section, its answer (say, that a reboot isn't allowed) shows here
+    if (s.native == null && s.message.isNotEmpty()) {
+        Text(s.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = { asking = false }) { Text("Restart engine") }
+        TextButton(onClick = { asking = true }) { Text("Reboot Pi") }
+    }
+    asking?.let { reboot ->
+        AlertDialog(
+            onDismissRequest = { asking = null },
+            title = { Text(if (reboot) "Reboot the Pi?" else "Restart the sound engine?") },
+            text = {
+                Text(
+                    if (reboot) "The sound and this connection are gone for a minute or so, then come back by themselves."
+                    else "The sound stops for several seconds, then comes back by itself.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { asking = null; if (reboot) vm.piReboot() else vm.piRestartEngine() }) {
+                    Text(if (reboot) "Reboot" else "Restart")
+                }
+            },
+            dismissButton = { TextButton(onClick = { asking = null }) { Text("Cancel") } },
+        )
     }
 }
 
@@ -527,10 +590,11 @@ private fun piLive(s: io.github.alamo3.openblue.sound.PiStatus, n: io.github.ala
     val what = when {
         n.testDrive != null -> "Test drive: ${n.testDrive}"
         n.live -> "Following the car"
-        else -> "No car data: quiet until the car is on"
+        else -> s.whyNoData ?: "No car data: quiet until the car is on"
     }
     val gear = if (n.gear >= 1) "gear ${n.gear}" else "neutral"
-    return "$what · %.0f km/h · $gear · ${n.rpm} rpm".format(n.kmh) +
+    // not in one format string: the Pi's own words could hold a %
+    return what + (s.selector?.let { " · in $it" } ?: "") + " · %.0f km/h · $gear · ${n.rpm} rpm".format(n.kmh) +
         (if (n.limiter) " · limiter" else "") +
         (if (n.settled) " · settled" else "") +
         " · CPU %.0f%%".format(n.cpu) +
@@ -544,7 +608,9 @@ private fun piStatus(
 ): String {
     if (!soundOn || r == null) return when {
         // the sound is off, but the remote keeps a link to the Pi
-        remote != null -> if (remote.carLive) "Connected: the Pi has live car data." else "Connected: the Pi is waiting for car data."
+        remote != null ->
+            if (remote.carLive) "Connected: the Pi has live car data" + (remote.selector?.let { ", in $it." } ?: ".")
+            else "Connected, no car data: " + (remote.whyNoData ?: "the Pi is waiting for it.")
         link == PiLink.State.CONNECTED -> "Connected to the Pi."
         link == PiLink.State.CONNECTING -> "Found the Pi, connecting…"
         link == PiLink.State.SEARCHING -> "Searching for the Pi…"
@@ -553,11 +619,13 @@ private fun piStatus(
     r.piCar?.let { c ->
         return "Live: ${c.speedKmh.roundToInt()} km/h, pedal ${(c.pedal * 100).roundToInt()}%" +
             (if (c.motorRpm != 0) ", motor ${c.motorRpm} rpm" else "") +
-            (if (c.reversing) ", reversing" else "")
+            (remote?.selector?.let { ", in $it" } ?: if (c.reversing) ", reversing" else "")
     }
     return when {
         r.piNoPermission -> "Needs Bluetooth permission (Nearby devices) to find the Pi."
-        r.piState == PiLink.State.CONNECTED -> "Connected. Waiting for car data: is the car on and the OBD adapter plugged in?"
+        r.piState == PiLink.State.CONNECTED ->
+            remote?.whyNoData?.let { "Connected, no car data: $it" }
+                ?: "Connected. Waiting for car data: is the car on and the OBD adapter plugged in?"
         r.piState == PiLink.State.CONNECTING -> "Found the Pi, connecting…"
         r.piState == PiLink.State.SEARCHING -> "Searching for the Pi…"
         else -> "Off."

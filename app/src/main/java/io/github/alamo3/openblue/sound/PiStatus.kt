@@ -8,6 +8,23 @@ enum class PiMixControl(val key: String) {
     fun command(percent: Int) = "set mix_$key " + (percent.coerceIn(0, 100) / 100.0)
 }
 
+/** The Pi's tone controls, in dB; order on the wire matches EQ_KEYS in the Pi's ble_control.py. */
+enum class PiEqBand(val key: String) {
+    BASS("bass"), MIDS("mid"), TREBLE("treble");
+
+    fun command(db: Float) = "set eq_$key %.1f".format(java.util.Locale.US, db.coerceIn(-PI_EQ_MAX_DB, PI_EQ_MAX_DB))
+}
+
+const val PI_EQ_MAX_DB = 12f
+
+private fun parseEq(n: org.json.JSONObject): Map<PiEqBand, Float>? {
+    val values = n.optJSONArray("eq") ?: return null
+    if (values.length() < PiEqBand.entries.size) return null
+    return PiEqBand.entries.associateWith { band ->
+        values.optDouble(band.ordinal).toFloat().takeIf { !it.isNaN() } ?: return null
+    }
+}
+
 data class PiDriveMix(val enabled: Boolean, val levels: Map<PiMixControl, Int>)
 
 private fun parseDriveMix(n: org.json.JSONObject): PiDriveMix? {
@@ -35,6 +52,8 @@ data class PiNative(
     /** Eased down for a steady cruise (cruise settle). */
     val settled: Boolean = false,
     val mix: PiDriveMix? = null,
+    /** The tone controls; null from a Pi without them. */
+    val eq: Map<PiEqBand, Float>? = null,
 )
 
 /** The Pi's status (once a second, and after each command). */
@@ -43,6 +62,10 @@ data class PiStatus(
     val voice: String,
     val volume: Float,
     val carLive: Boolean,
+    /** Why there's no car data ("OBD dongle not found..."); null when there is, or from an older Pi. */
+    val whyNoData: String? = null,
+    /** The car's gear selector, P R N or D; null if the Pi doesn't know it. */
+    val selector: String? = null,
     /** The last problem it reported ("" when all is well). */
     val message: String,
     /** Cruise settle on (the Pi's saved "cruise quiet"). */
@@ -65,6 +88,8 @@ internal fun parsePiStatus(json: String): PiStatus? = runCatching {
         voice = o.optString("v"),
         volume = o.optDouble("vol", 1.0).toFloat(),
         carLive = o.optBoolean("car"),
+        whyNoData = o.optString("why").takeIf { it.isNotEmpty() },
+        selector = o.optString("sel").takeIf { it.isNotEmpty() },
         message = o.optString("msg"),
         cruiseSettle = o.optBoolean("cq", true),
         engineState = o.optString("svc").takeIf { it.isNotEmpty() },
@@ -81,6 +106,7 @@ internal fun parsePiStatus(json: String): PiStatus? = runCatching {
                 live = it.optInt("live") != 0,
                 settled = it.optInt("cs") != 0,
                 mix = parseDriveMix(it),
+                eq = parseEq(it),
             )
         },
     )

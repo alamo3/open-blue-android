@@ -2159,6 +2159,10 @@ class MainViewModel(
     fun piRealism(on: Boolean) = piLink.send("set realism ${if (on) 1 else 0}")
     fun piMix(control: io.github.alamo3.openblue.sound.PiMixControl, percent: Int) =
         piLink.send(control.command(percent))
+    fun piEq(band: io.github.alamo3.openblue.sound.PiEqBand, db: Float) = piLink.send(band.command(db))
+    /** Restarts the Pi's sound engine / the whole Pi: its Bluetooth service does it, so also when the engine is stuck. */
+    fun piRestartEngine() = piLink.send("restart")
+    fun piReboot() = piLink.send("reboot")
     fun piTestDrive(start: Boolean) = piLink.send("testdrive ${if (start) "start" else "stop"}")
 
     private var piRevSentAt = 0L
@@ -2334,6 +2338,15 @@ class MainViewModel(
         soundDelayNote = "Measured 182 ms from the phone to your ears. Look-ahead set to 160 ms."
         setSoundCar("00:11:22:33:44:55", "IONIQ 5")
         soundLookaheadMs = 160
+    }
+
+    /** ...and with the Pi connected, its status as given, for screenshots. */
+    fun showDemoPi(status: String) {
+        piRemotePoll = Job()                    // stands in for the link, so it isn't searched for
+        usePi = true
+        soundOn = false
+        piRemoteLink = io.github.alamo3.openblue.sound.PiLink.State.CONNECTED
+        piRemote = io.github.alamo3.openblue.sound.parsePiStatus(status)
     }
 
     override fun onCleared() {
