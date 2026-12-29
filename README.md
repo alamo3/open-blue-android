@@ -14,8 +14,8 @@ It exists because the official app hides heated/ventilated seat controls for som
 - **Other cars:** the IONIQ 5, IONIQ 5 N, IONIQ 6, IONIQ 9, Kona, Kona Electric, Elantra, Elantra N, Palisade, Santa Fe, Sonata, Tucson and Venue have their own 3D models and cabin views. Other cars get a stand-in of their body type. Settings > Your car in 3D picks the model and paint colour.
 - **Home-screen widget:** battery, range and charging; stretched taller it shows the car. One tap to lock, start or stop climate with your last settings (heated seats on a warm day, or cooled on a cold one, open the app to ask first), or refresh. Unlocking opens the app, so the fingerprint check still applies.
 - **Updates itself:** every few hours on Wi-Fi it installs the newest build from this repo's "latest" release while you're not using it (Settings > App updates, or install one by hand there). Android asks you to confirm the first update; after that it updates without asking.
-- **Presets:** your presets from mybluelink.ca plus presets saved on the phone; start in one tap or load into the controls.
-- **Charging:** open or close the charge port, set AC and DC charge limits, and turn battery preconditioning on or off before DC fast charging.
+- **Presets:** your presets from mybluelink.ca plus presets saved on the phone; start in one tap, load into the controls, or put them in your own order (also used by the widget).
+- **Charging:** start or stop charging while plugged in, open or close the charge port (on cars that support it), set AC and DC charge limits, and turn battery preconditioning on or off before DC fast charging.
 - **Public charging:** Hyundai's in-app charging: your plan and cards, chargers nearby on a map with live availability and prices, starting and stopping a paid charge, charging history with receipts, and trip planning with charging stops (handed to Google Maps).
 - **Horn and lights:** flash the hazards, with or without the horn, to find the car.
 - **Surroundings:** asks the car for surround-view photos and shows the top, front, rear, left and right views. Every set is kept on the phone (Bluelink only keeps the latest), browsable in a history strip, and can be saved to the gallery (Pictures/Open Blue) whole or one view at a time.
@@ -88,6 +88,8 @@ Endpoints, headers and payloads mirror the official Android app (v2.0.47), cross
 | PIN → `pAuth` | `vrfypin` |
 | Climate start / stop | `evc/rfon` (`hvacInfo` or `remoteControl` with `seatHeaterVentCMD`), `evc/rfoff` |
 | Lock / unlock | `drlck`, `drulck` |
+| Start / stop charging (plugged in) | `evc/rcstrt`, `evc/rcstp` |
+| Charge port door | `evc/chportopn`, `evc/chportcls` (cars with `chrgPortDoorOption`) |
 | Command result | `rmtsts` (with `transactionId`) |
 | Server presets | `gtfvsttng` |
 | Bluelink Store token | `fod/gtfodacctkn` (cookie `t` on the store page, user agent + `_CCS_APP_AOS`) |

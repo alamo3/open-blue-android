@@ -202,12 +202,15 @@ fun ClimateScreen(vm: MainViewModel, onBack: () -> Unit) {
             }
 
             // Presets
+            val presets = vm.presets
+            var reordering by remember { mutableStateOf(false) }
             Row(Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Presets", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                if (presets.size > 1) {
+                    TextButton(onClick = { reordering = !reordering }) { Text(if (reordering) "Done" else "Reorder") }
+                }
                 TextButton(onClick = { saving = true }) { Text("Save current") }
             }
-            val presets = vm.serverPresets.map { Triple(it.settings, true, it.isDefault) } +
-                vm.localPresets.map { Triple(it, false, false) }
             if (presets.isEmpty()) {
                 Text(
                     "Save these settings to start them in one tap. Presets from mybluelink.ca show up here too.",
@@ -217,18 +220,21 @@ fun ClimateScreen(vm: MainViewModel, onBack: () -> Unit) {
                 )
             } else {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    presets.forEach { (p, fromServer, isDefault) ->
+                    presets.forEachIndexed { i, preset ->
+                        val p = preset.settings
                         PresetCard(
                             settings = p,
                             caption = when {
-                                isDefault -> "Bluelink default"
-                                fromServer -> "From Bluelink"
+                                preset.isDefault -> "Bluelink default"
+                                preset.fromServer -> "From Bluelink"
                                 else -> "On this phone"
                             },
                             enabled = vm.canAct,
                             onStart = { vm.startClimate(p) },
                             onEdit = { vm.editPreset(p) },
-                            onDelete = if (fromServer) null else ({ vm.deleteLocalPreset(p) }),
+                            onDelete = if (preset.fromServer) null else ({ vm.deleteLocalPreset(p) }),
+                            place = if (reordering && presets.size > 1) i to presets.size else null,
+                            onMove = { later -> vm.movePreset(preset.key, later) },
                         )
                     }
                 }
@@ -296,6 +302,10 @@ private fun PresetCard(
     onStart: () -> Unit,
     onEdit: () -> Unit,
     onDelete: (() -> Unit)?,
+    /** This card's position and how many there are while reordering; null otherwise. */
+    place: Pair<Int, Int>? = null,
+    /** Moves the card one place: true = later. */
+    onMove: (Boolean) -> Unit = {},
 ) {
     val scheme = MaterialTheme.colorScheme
     Column(
@@ -311,7 +321,24 @@ private fun PresetCard(
         Spacer(Modifier.height(8.dp))
         Text(settings.summary(), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, minLines = 3, maxLines = 3)
         Spacer(Modifier.height(12.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        if (place != null) {
+            val (i, count) = place
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { onMove(false) }, enabled = i > 0) {
+                    Icon(Icons.Rounded.KeyboardArrowLeft, contentDescription = "Move ${settings.name} earlier")
+                }
+                Text(
+                    "${i + 1} of $count",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = scheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = { onMove(true) }, enabled = i < count - 1) {
+                    Icon(Icons.Rounded.KeyboardArrowRight, contentDescription = "Move ${settings.name} later")
+                }
+            }
+        } else Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.clip(CircleShape).background(scheme.primary).pressable(enabled, onClick = onStart).padding(horizontal = 18.dp, vertical = 9.dp),
             ) { Text("Start", style = MaterialTheme.typography.labelLarge, color = scheme.onPrimary) }

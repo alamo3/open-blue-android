@@ -80,6 +80,9 @@ fun ChargingScreen(vm: MainViewModel, onBack: () -> Unit, open: (Route) -> Unit 
                 )
             }
 
+            // Start or stop a car that's plugged in; a paid session has its own controls above.
+            if (st != null && vm.session == null) PlugCharging(vm, st)
+
             // Charge port
             HorizontalDivider(color = app.hairline, modifier = Modifier.padding(top = 20.dp))
             SectionTitle("Charge port")
@@ -104,6 +107,14 @@ fun ChargingScreen(vm: MainViewModel, onBack: () -> Unit, open: (Route) -> Unit 
                 } else {
                     ActionPill(if (portOpen) "Close" else "Open", enabled = vm.canAct) { vm.chargePort(open = !portOpen) }
                 }
+            }
+
+            if (vm.caps.lacksChargePort) {
+                Text(
+                    "Bluelink doesn't list remote control of the charge port for this car, so opening or closing it from here may not work.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
             }
 
             // Charge limits
@@ -153,6 +164,32 @@ fun ChargingScreen(vm: MainViewModel, onBack: () -> Unit, open: (Route) -> Unit 
                 SectionTitle("Public charging")
                 PublicCharging(vm, open)
             }
+        }
+    }
+}
+
+/** Start or stop charging while plugged in. The status can be old, so it offers to ask the car. */
+@Composable
+private fun PlugCharging(vm: MainViewModel, st: CarStatus) {
+    val pluggedIn = st.pluggedIn || st.charging
+    val acLimit = st.chargeLimitAc
+    val hint = when {
+        !pluggedIn -> "Plug in to start charging. Already plugged in? Check the car for its latest status."
+        !st.charging && st.battery != null && acLimit != null && st.battery >= acLimit ->
+            "The battery is at its AC limit ($acLimit%). To charge further, raise the limit below and save it first."
+        else -> null
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            hint.orEmpty(),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f).padding(end = 12.dp),
+        )
+        when {
+            !pluggedIn -> ActionPill("Check car", enabled = vm.canAct, primary = false) { vm.wakeCar() }
+            st.charging -> ActionPill("Stop charging", enabled = vm.canAct, primary = false) { vm.charging(on = false) }
+            else -> ActionPill("Start charging", enabled = vm.canAct) { vm.charging(on = true) }
         }
     }
 }

@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import io.github.alamo3.openblue.CommandProgress
 import io.github.alamo3.openblue.api.ClimateSettings
 import io.github.alamo3.openblue.api.SeatWeather
+import io.github.alamo3.openblue.api.PresetOrder
 import io.github.alamo3.openblue.api.Weather
 import io.github.alamo3.openblue.api.withoutMismatchedSeats
 import io.github.alamo3.openblue.data.SecureStore
@@ -47,8 +48,8 @@ class ClimatePickerActivity : ComponentActivity() {
         val weather = store.lastWeather?.takeIf { System.currentTimeMillis() - it.fetchedAt < 3 * 3600_000L }
         val options = buildList {
             add("Last settings" to (store.lastClimate ?: ClimateSettings()))
-            store.serverPresetsCache.forEach { add(it.name.ifBlank { "Preset" } to it) }
-            store.localPresets.forEach { add(it.name.ifBlank { "Preset" } to it) }
+            PresetOrder.arrange(store.serverPresetsCache, store.localPresets, store.presetOrder)
+                .forEach { add(it.settings.name.ifBlank { "Preset" } to it.settings) }
         }
         setContent {
             OpenBlueTheme {

@@ -22,6 +22,8 @@ import io.github.alamo3.openblue.api.CommandResult
 import io.github.alamo3.openblue.api.LoginResult
 import io.github.alamo3.openblue.api.OtpChallenge
 import io.github.alamo3.openblue.api.OtpRequiredException
+import io.github.alamo3.openblue.api.ListedPreset
+import io.github.alamo3.openblue.api.PresetOrder
 import io.github.alamo3.openblue.api.ServerPreset
 import io.github.alamo3.openblue.api.SvmCapture
 import io.github.alamo3.openblue.api.ActiveSession
@@ -87,6 +89,8 @@ data class CommandProgress(val action: Action, val stage: Stage, val note: Strin
         LIGHTS("Flashing the lights", "Lights flashed"),
         PORT_OPEN("Opening the charge port", "Charge port open"),
         PORT_CLOSE("Closing the charge port", "Charge port closed"),
+        CHARGE_START("Starting charging", "Charging started"),
+        CHARGE_STOP("Stopping charging", "Charging stopped"),
         PRECONDITION_ON("Turning on battery preconditioning", "Battery preconditioning on"),
         PRECONDITION_OFF("Turning off battery preconditioning", "Battery preconditioning off"),
         CHARGE_LIMITS("Saving charge limits", "Charge limits saved"),
@@ -497,6 +501,7 @@ class MainViewModel(
     private fun command(
         action: CommandProgress.Action,
         simulate: (DebugState) -> DebugState = { it },
+        refused: String = "The car didn't accept the command.",
         send: suspend (VehicleInfo) -> String,
     ) {
         val v = vehicle ?: return
@@ -511,7 +516,7 @@ class MainViewModel(
             showProgress(CommandProgress(action, CommandProgress.Stage.WAITING))
             when (awaitCommand(v, tx, action)) {
                 CommandResult.SUCCESS -> finish(action, true)
-                CommandResult.FAILED -> finish(action, false, "The car didn't accept the command.")
+                CommandResult.FAILED -> finish(action, false, refused)
                 CommandResult.TIMEOUT -> finish(action, false, "No answer from the car yet. It may still go through, so check again in a minute.")
             }
         }
@@ -1394,6 +1399,14 @@ class MainViewModel(
         { it.copy(chargePortOpen = open) },
     ) { api.chargePort(it.id, open) }
 
+    /** Starts or stops charging while plugged in. (A paid public charge is [startCharge] / [stopCharge].) */
+    fun charging(on: Boolean) = command(
+        if (on) CommandProgress.Action.CHARGE_START else CommandProgress.Action.CHARGE_STOP,
+        { it.copy(charging = on, pluggedIn = true) },
+        refused = if (on) "The car didn't start charging. Check that it's plugged in, that the battery is below its charge limit, and that the charger isn't waiting for its own schedule."
+        else "The car didn't stop charging.",
+    ) { api.charging(it.id, on) }
+
     fun batteryPreconditioning(on: Boolean) = command(
         if (on) CommandProgress.Action.PRECONDITION_ON else CommandProgress.Action.PRECONDITION_OFF,
         { it.copy(preconditioning = on) },
@@ -1658,6 +1671,17 @@ class MainViewModel(
     fun loadPresets() {
         val v = vehicle ?: return
         task("Loading presets") { serverPresets = api.serverPresets(v.id, tempTable) }
+    }
+
+    private var presetOrder by mutableStateOf(store.presetOrder)
+
+    /** Bluelink's presets and this phone's, in the user's order. */
+    val presets: List<ListedPreset> get() = PresetOrder.arrange(serverPresets, localPresets, presetOrder)
+
+    /** Moves a preset one place earlier or later, here and in the widget's list. */
+    fun movePreset(key: String, later: Boolean) {
+        presetOrder = PresetOrder.moved(presets, presetOrder, key, later)
+        store.presetOrder = presetOrder
     }
 
     fun saveLocalPreset(name: String) {

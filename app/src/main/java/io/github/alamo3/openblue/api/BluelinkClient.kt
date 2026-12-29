@@ -295,6 +295,7 @@ class BluelinkClient(private val store: SecureStore) {
         },
         storeUrlEn = selected.str("vehicle.fodWebManualUrlEn")?.takeIf { it.isNotBlank() },
         storeUrlFr = selected.str("vehicle.fodWebManualUrlFr")?.takeIf { it.isNotBlank() },
+        chargePortOption = selected.int("vehicle.chrgPortDoorOption") ?: 0,
     )
 
     /**
@@ -407,7 +408,7 @@ class BluelinkClient(private val store: SecureStore) {
                 ),
             )
         }
-        store.serverPresetsCache = presets.map { it.settings }
+        store.serverPresetsCache = presets
         presets
     }
 
@@ -697,6 +698,13 @@ class BluelinkClient(private val store: SecureStore) {
 
     suspend fun chargePort(vehicleId: String, open: Boolean) =
         command(if (open) "evc/chportopn" else "evc/chportcls", vehicleId)
+
+    /**
+     * Starts or stops charging a car that's plugged in, at home or elsewhere (evc/rcstrt and
+     * evc/rcstp, as in hyundai_kia_connect_api). Paid public sessions use the iac calls instead.
+     */
+    suspend fun charging(vehicleId: String, on: Boolean) =
+        command(if (on) "evc/rcstrt" else "evc/rcstp", vehicleId)
 
     /** Warms (or cools) the battery for faster DC charging. */
     suspend fun batteryPreconditioning(vehicleId: String, on: Boolean) =

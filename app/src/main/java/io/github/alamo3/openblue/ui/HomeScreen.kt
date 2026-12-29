@@ -146,7 +146,7 @@ fun HomeScreen(vm: MainViewModel, open: (Route) -> Unit, onUnlock: () -> Unit) {
                         onLongClick = { if (vm.canAct) { if (climateOn) vm.stopClimate() else vm.startClimate() } },
                     )
                 }
-                if (isEv) add {
+                if (isEv && !caps.lacksChargePort) add {
                     val portOpen = st?.chargePortOpen == true
                     RoundControl(
                         icon = Icons.Rounded.EvStation,

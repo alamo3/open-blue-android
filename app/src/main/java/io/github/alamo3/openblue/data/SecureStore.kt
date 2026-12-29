@@ -9,6 +9,7 @@ import io.github.alamo3.openblue.api.CarLocation
 import io.github.alamo3.openblue.api.ChargerPrefs
 import io.github.alamo3.openblue.api.ClimateFormat
 import io.github.alamo3.openblue.api.ClimateSettings
+import io.github.alamo3.openblue.api.ServerPreset
 import io.github.alamo3.openblue.api.VehicleCaps
 import io.github.alamo3.openblue.api.VehicleInfo
 import kotlinx.serialization.encodeToString
@@ -110,9 +111,18 @@ class SecureStore(private val prefs: SharedPreferences) {
         set(v) = write("localPresets", json.encodeToString(v))
 
     /** The presets Bluelink had last time they were loaded, so the widget can offer them without a request. */
-    var serverPresetsCache: List<ClimateSettings>
-        get() = read("serverPresetsCache")?.let { runCatching { json.decodeFromString<List<ClimateSettings>>(it) }.getOrNull() } ?: emptyList()
+    var serverPresetsCache: List<ServerPreset>
+        get() = read("serverPresetsCache")?.let { raw ->
+            runCatching { json.decodeFromString<List<ServerPreset>>(raw) }.getOrNull()
+                // Older versions kept just the settings.
+                ?: runCatching { json.decodeFromString<List<ClimateSettings>>(raw).map { ServerPreset(null, false, it) } }.getOrNull()
+        } ?: emptyList()
         set(v) = write("serverPresetsCache", json.encodeToString(v))
+
+    /** The user's order for climate presets (see [io.github.alamo3.openblue.api.PresetOrder]). */
+    var presetOrder: List<String>
+        get() = read("presetOrder")?.let { runCatching { json.decodeFromString<List<String>>(it) }.getOrNull() } ?: emptyList()
+        set(v) = write("presetOrder", json.encodeToString(v))
 
     /** Sort and filters on the charger finder. */
     var chargerPrefs: ChargerPrefs
@@ -253,7 +263,7 @@ class SecureStore(private val prefs: SharedPreferences) {
 
     /** Signs out but keeps the device ID (so the next login won't need a code) and local presets. */
     fun signOut() {
-        val keep = mapOf(KEY_DEVICE to read(KEY_DEVICE), "localPresets" to read("localPresets"), "worldLabsKey" to read("worldLabsKey"))
+        val keep = mapOf(KEY_DEVICE to read(KEY_DEVICE), "localPresets" to read("localPresets"), "presetOrder" to read("presetOrder"), "worldLabsKey" to read("worldLabsKey"))
         prefs.edit().clear().apply()
         keep.forEach { (k, v) -> write(k, v) }
     }

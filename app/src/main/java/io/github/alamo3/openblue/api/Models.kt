@@ -48,7 +48,14 @@ data class VehicleCaps(
     /** The store's web address for this car (fodWebManualUrlEn / Fr), when Bluelink gives one. */
     val storeUrlEn: String? = null,
     val storeUrlFr: String? = null,
+    /**
+     * vehicle.chrgPortDoorOption: 1 = the charge port door can be opened and closed remotely
+     * (2027 IONIQ 5). A 2023 IONIQ 5 leaves the field out, kept here as 0. null = not fetched yet.
+     */
+    val chargePortOption: Int? = null,
 ) {
+    /** Bluelink doesn't list a remote charge port door for this car. */
+    val lacksChargePort: Boolean get() = chargePortOption == 0
     val isGen3: Boolean get() = genType?.contains("3") == true
 
     /** Order a seat cycles through when tapped, starting from the warmest setting. */
@@ -187,6 +194,7 @@ data class ClimateSettings(
 }
 
 /** A preset saved on the Bluelink server (gtfvsttng) — the ones you make on mybluelink.ca. */
+@Serializable
 data class ServerPreset(val id: Int?, val isDefault: Boolean, val settings: ClimateSettings)
 
 /**
